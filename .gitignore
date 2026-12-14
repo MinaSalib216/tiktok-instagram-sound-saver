@@ -1,0 +1,12 @@
+# Secrets: the bot token, chat ID and enhancer key live here and must never be committed.
+.env
+.env.*
+!.env.example
+
+# Local output
+build/
+node_modules/
+.vercel/
+*.unsigned.shortcut
+*.unsigned.plist
+*.wav

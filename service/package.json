@@ -1,0 +1,14 @@
+{
+  "name": "save-sound-service",
+  "version": "4.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Save Sound service: makes a TikTok or Instagram clip's audio clearer and louder, and runs the share-to-Telegram bot.",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.2.0"
+  }
+}

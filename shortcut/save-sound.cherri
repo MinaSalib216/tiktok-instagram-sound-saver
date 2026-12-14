@@ -1,0 +1,284 @@
+// Save Sound (version 4)
+// Share a TikTok or Instagram link to this shortcut (or copy the link and run it).
+// It keeps the clip's own audio, voices included: saved as .m4a in
+// iCloud Drive > Shortcuts > Sounds and sent to your Telegram bot chat, where the
+// music player can repeat it with TikTok and Instagram closed.
+// On the way the sound is made clearer and louder by the enhancer (see step 6).
+// This file is written in Cherri (cherrilang.org), which compiles to an Apple Shortcut.
+
+#define name Save Sound
+#define color purple
+#define glyph musicNote
+#define inputs url, text
+#define from sharesheet
+#define noinput getclipboard
+
+#include 'actions/web'
+#include 'actions/text'
+#include 'actions/crypto'
+#include 'actions/documents'
+#include 'actions/media'
+#include 'actions/calendar'
+
+// Asked once, when the shortcut is installed. Never stored in this file.
+#question botToken "Telegram bot token (from BotFather)" "paste-token-here"
+#question chatID "Your Telegram chat ID" "paste-chat-id-here"
+// Optional: without it the shortcut still works, it just keeps the sound as it is.
+// The link is the address of your own copy of the service in service/, followed by # and
+// your key, like this: https://your-app.vercel.app/api/boost#your-key
+#question enhancerLink "Enhancer link (leave this as it is to skip the enhancer)" "no-enhancer"
+
+// Base64 with no line breaks (the built-in one adds a break every 76 characters).
+action 'base64encode' base64NoBreaks(variable input: 'WFInput'): text {
+    "WFEncodeMode": "Encode",
+    "WFBase64LineBreakMode": "None"
+}
+
+// Returns a downloaded web page as its HTML source instead of its visible text.
+action 'gethtmlfromrichtext' pageSource(variable input: 'WFInput'): text
+
+const token = text(botToken)
+const chat = text(chatID)
+const enhancerRaw = text(enhancerLink)
+
+// ---------- Step 1: find the link ----------
+// Use what was shared. If nothing was shared, read the clipboard directly.
+@shared = "{ShortcutInput}"
+const sharedSomething = matchText('\S', @shared, false)
+if !sharedSomething {
+    @shared = "{Clipboard}"
+}
+// Any link on tiktok.com, instagram.com or instagr.am, in any shape,
+// with or without https:// in front.
+const links = matchText('(?<![A-Za-z0-9.-])(?:https?://)?(?:[A-Za-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|instagr\.am)(?:[/?#][^\s"<>]*)?', @shared, false)
+if !links {
+    alert("Save Sound needs a TikTok or Instagram link. Share a TikTok or a Reel to Save Sound, or copy its link first, then try again.\n\nWhat Save Sound received: [{@shared}]", "Not a TikTok or Instagram link")
+    stop()
+}
+const firstLink = getFirstItem(links)
+@link = "{firstLink}"
+const hasScheme = matchText('^https?://', @link, false)
+if !hasScheme {
+    @link = "https://{@link}"
+}
+
+@platform = "Instagram"
+const tikTokHit = matchText('tiktok\.com', @link, false)
+if tikTokHit {
+    @platform = "TikTok"
+}
+
+// ---------- Step 2: ask for a name ----------
+@now = CurrentDate
+const stamp = formatDate(@now, "Custom", "MMM d 'at' h-mm a")
+@defaultName = "{@platform} sound {stamp}"
+const typed = prompt("Name this sound", "Text", "{@defaultName}")
+const noBadChars = replaceText('[/\\:\r\n]+', "-", "{typed}", true, true)
+const trimmedName = trimWhitespace("{noBadChars}")
+@name = "{trimmedName}"
+const hasName = matchText('\S', @name, false)
+if !hasName {
+    @name = "{@defaultName}"
+}
+
+// ---------- Step 3: find the video file behind the link ----------
+@mediaURL: text
+@lookupURL: text
+@lengthPart: text
+@shortcode: text
+@rawURL: text
+if @platform == "TikTok" {
+    // tikwm.com is a free lookup service for TikTok links. It takes any TikTok link shape.
+    const encodedLink = urlEncode("{@link}")
+    @lookupURL = "https://www.tikwm.com/api/?url={encodedLink}"
+    const lookup = downloadURL("{@lookupURL}")
+    const lookupDict = getDictionary(lookup)
+    const tikID = getValue(lookupDict, "data.id")
+    @videoID = "{tikID}"
+    const hasID = matchText('\d', @videoID, false)
+    if !hasID {
+        const tikWhy = getValue(lookupDict, "msg")
+        alert("The TikTok lookup did not find this video. It may be private, deleted, or the lookup service (tikwm.com) may be down. It said: {tikWhy}\n\nLink used: {@link}", "TikTok lookup failed")
+        stop()
+    }
+    // Clip length in whole seconds, so Telegram shows it.
+    const tikSeconds = getValue(lookupDict, "data.duration")
+    const wholeSeconds = matchText('^\d+', "{tikSeconds}", false)
+    if wholeSeconds {
+        @lengthPart = "&duration={wholeSeconds}"
+    }
+    wait(1)
+    @mediaURL = "https://www.tikwm.com/video/media/play/{@videoID}.mp4"
+} else {
+    // Instagram: read the video address from the post's public embed page.
+    // Share links and short links hide the post code, so follow them first.
+    const isIndirect = matchText('/share/|instagr\.am/', @link, false)
+    if isIndirect {
+        const expanded = expandURL("{@link}")
+        @link = "{expanded}"
+    }
+    const codeMatch = matchText('(?:instagram\.com|instagr\.am)/(?:[^/?#]+/)?(?:reels?|p|tv)/([A-Za-z0-9_-]+)', @link, false)
+    if codeMatch {
+        const firstCode = getFirstItem(codeMatch)
+        const code = getMatchGroup(firstCode, 1)
+        @shortcode = "{code}"
+    }
+    const hasCode = matchText('\S', @shortcode, false)
+    if !hasCode {
+        // Unknown link shape: follow it once and look again.
+        const expandedAgain = expandURL("{@link}")
+        @link = "{expandedAgain}"
+        const codeMatchAgain = matchText('(?:instagram\.com|instagr\.am)/(?:[^/?#]+/)?(?:reels?|p|tv)/([A-Za-z0-9_-]+)', @link, false)
+        if codeMatchAgain {
+            const firstCodeAgain = getFirstItem(codeMatchAgain)
+            const codeAgain = getMatchGroup(firstCodeAgain, 1)
+            @shortcode = "{codeAgain}"
+        }
+    }
+    const hasCodeNow = matchText('\S', @shortcode, false)
+    if !hasCodeNow {
+        alert("I could not find the post in this Instagram link: {@link}", "Instagram link not understood")
+        stop()
+    }
+    const page = downloadURL("https://www.instagram.com/p/{@shortcode}/embed/captioned/")
+    const source = pageSource(page)
+    const urlMatch = matchText('video_url\\*"\s*:\s*\\*"([^"]+)"', "{source}")
+    if urlMatch {
+        const firstVideo = getFirstItem(urlMatch)
+        const urlGroup = getMatchGroup(firstVideo, 1)
+        @rawURL = "{urlGroup}"
+    }
+    const gotURL = matchText('\S', @rawURL, false)
+    if !gotURL {
+        // Second way to read the same page, in case the first returned no source.
+        const asTextFile = setName(page, "page.txt")
+        const plain = getText(asTextFile)
+        const urlMatch2 = matchText('video_url\\*"\s*:\s*\\*"([^"]+)"', "{plain}")
+        if urlMatch2 {
+            const firstVideo2 = getFirstItem(urlMatch2)
+            const urlGroup2 = getMatchGroup(firstVideo2, 1)
+            @rawURL = "{urlGroup2}"
+        }
+    }
+    const gotURLNow = matchText('\S', @rawURL, false)
+    if !gotURLNow {
+        alert("Instagram did not hand over the video for this post. That happens with private accounts, posts that are not videos, and posts that cannot be embedded.\n\nLink used: {@link}", "Instagram step failed")
+        stop()
+    }
+    const ampFixed = replaceText('\\+u0026', "&", "{@rawURL}", true, true)
+    const cleanURL = replaceText('\\+', "", "{ampFixed}", true, true)
+    @mediaURL = "{cleanURL}"
+}
+
+// ---------- Step 4: download the video ----------
+const firstTry = downloadURL("{@mediaURL}")
+if !firstTry {
+    alert("The {@platform} video download came back empty. Try again in a minute.", "Download step failed")
+    stop()
+}
+@media = firstTry
+// Now and then TikTok hands over an empty placeholder a few bytes long instead of the
+// video. Looking the video up again gets a working address, so try up to three more times.
+if @platform == "TikTok" {
+    repeat tryNumber for 3 {
+        const sizeNow = getFileDetail(@media, "File Size")
+        const emptyNow = matchText('^\s*(zero.*|\d{1,3}\s*(bytes?|b|octets?))\s*$', "{sizeNow}", false)
+        if emptyNow {
+            wait(2)
+            const lookupAgain = downloadURL("{@lookupURL}")
+            wait(1)
+            const nextTry = downloadURL("{@mediaURL}")
+            if nextTry {
+                @media = nextTry
+            }
+        }
+    }
+}
+const sizeAtEnd = getFileDetail(@media, "File Size")
+const stillEmpty = matchText('^\s*(zero.*|\d{1,3}\s*(bytes?|b|octets?))\s*$', "{sizeAtEnd}", false)
+if stillEmpty {
+    alert("{@platform} handed over an empty file instead of the video, so nothing was saved. That happens now and then. Try again in a minute.", "Download step failed")
+    stop()
+}
+const ext = getFileDetail(@media, "File Extension")
+@extText = "{ext}"
+const notMedia = matchText('^(html?|json|txt|xml|rtf)$', @extText, false)
+if notMedia {
+    alert("The {@platform} download returned a {@extText} file instead of a video, so nothing was saved. Try again in a minute.", "Download step failed")
+    stop()
+}
+
+// ---------- Step 5: keep only the audio, as .m4a ----------
+const audio = encodeAudio(@media)
+const sound = setName(audio, "{@name}.m4a")
+
+// ---------- Step 6: enhance the sound ----------
+// Clips are often quieter and duller than they sound inside TikTok or Instagram, and
+// Shortcuts has no volume or tone controls. A small service (service/ in this project,
+// which you run yourself for free) sends back a clearer, louder copy. Nothing is taken
+// out of the clip. If the service cannot help, or no enhancer link was given at
+// install, the sound is kept exactly as it is.
+@boostedB64: text
+@artist = "{@platform}"
+const enhancerText = replaceText('\s+', "", "{enhancerRaw}", true, true)
+@enhancer = "{enhancerText}"
+const hasEnhancer = matchText('^https://[A-Za-z0-9.-]+/[A-Za-z0-9/._-]*#[A-Za-z0-9_-]{20,}$', @enhancer, false)
+if hasEnhancer {
+    const enhancerURL = replaceText('#.*$', "", "{@enhancer}", true, true)
+    const enhancerKey = replaceText('^[^#]*#', "", "{@enhancer}", true, true)
+    const boostReply = fileRequest("{enhancerURL}", "POST", sound, {"X-Boost-Key": "{enhancerKey}", "Content-Type": "application/octet-stream"})
+    const boostWorked = matchText('SAVESOUND-OK', "{boostReply}", false)
+    if boostWorked {
+        const boostDict = getDictionary(boostReply)
+        // The service also reports the clip's length, so Telegram can show it.
+        const boostSeconds = getValue(boostDict, "seconds")
+        const secondsOK = matchText('^\d+$', "{boostSeconds}", false)
+        if secondsOK {
+            @lengthPart = "&duration={boostSeconds}"
+        }
+        // Empty when the service left the clip alone (a very long clip, for example).
+        const louder = getValue(boostDict, "audio")
+        @boostedB64 = "{louder}"
+    }
+}
+
+// ---------- Step 7: save to iCloud Drive > Shortcuts > Sounds ----------
+// fileB64 is the saved sound as base64 text, which step 8 needs.
+@fileB64: text
+const gotLouder = matchText('^[A-Za-z0-9+/]{200}', @boostedB64, false)
+if gotLouder {
+    const louderData = base64Decode(@boostedB64)
+    const louderSound = setName(louderData, "{@name}.m4a")
+    saveFile("Sounds/{@name}.m4a", louderSound, true)
+    @fileB64 = "{@boostedB64}"
+} else {
+    saveFile("Sounds/{@name}.m4a", sound, true)
+    const plainB64 = base64NoBreaks(sound)
+    @fileB64 = "{plainB64}"
+    if hasEnhancer {
+        // The enhancer was set up but did not answer: say so next to the title in Telegram.
+        @artist = "{@platform} (original sound)"
+    }
+}
+
+// ---------- Step 8: send to Telegram ----------
+// Shortcuts' form upload cannot be written in this Cherri version, so the
+// multipart body is assembled as base64 text: header + file + closing line.
+// The three replaces join the file to the closing line for each of the three
+// possible base64 endings ("==", "=", none). Checked byte for byte on a PC.
+const draft = text("LS1TYXZlU291bmRCb3VuZGFyeXgNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iYXVkaW8iOyBmaWxlbmFtZT0ic291bmQubTRhIg0KQ29udGVudC1UeXBlOiBhdWRpby9tcDQNCg0K{@fileB64}#")
+const join2 = replaceText('==#$', "0KLS1TYXZlU291bmRCb3VuZGFyeXgtLQ0K", "{draft}", true, true)
+const join1 = replaceText('=#$', "NCi0tU2F2ZVNvdW5kQm91bmRhcnl4LS0NCg==", "{join2}", true, true)
+const join0 = replaceText('#$', "DQotLVNhdmVTb3VuZEJvdW5kYXJ5eC0tDQo=", "{join1}", true, true)
+const body = base64Decode(join0)
+const titleEncoded = urlEncode("{@name}")
+const artistEncoded = urlEncode("{@artist}")
+const reply = fileRequest("https://api.telegram.org/bot{token}/sendAudio?chat_id={chat}&title={titleEncoded}&performer={artistEncoded}{@lengthPart}", "POST", body, {"Content-Type": "multipart/form-data; boundary=SaveSoundBoundaryx"})
+// No "Saved" notification: the sound arriving in your Telegram chat is the confirmation.
+// Only a failure is shown.
+const replyDict = getDictionary(reply)
+const sent = getValue(replyDict, "result")
+if !sent {
+    const tgWhy = getValue(replyDict, "description")
+    alert("The sound is saved in Files (Shortcuts > Sounds), but Telegram did not accept it. Telegram said: {tgWhy}", "Telegram step failed")
+}

@@ -1,0 +1,95 @@
+// Bot mode: share a TikTok or Instagram link (or send a video file) to your Telegram bot and
+// it answers with the sound, enhanced, as a song you can put on repeat. Works from any phone
+// or computer that has Telegram, so this is the Android path. Telegram calls this address
+// (a "webhook") for every message; /api/setup registers it.
+//
+// On only when the TELEGRAM_BOT_TOKEN environment variable is set.
+import { timingSafeEqual } from 'node:crypto';
+import { tg, sendAudio, downloadFile, webhookSecret } from '../lib/telegram.js';
+import { findLink, fromLink, StepError } from '../lib/sources.js';
+import { makeSound, plainAudio } from '../lib/pipeline.js';
+
+const TELEGRAM_UPLOAD = 45_000_000; // bots may send files up to 50 MB
+
+const allowedChats = () => (process.env.ALLOWED_CHAT_IDS || '').split(/[\s,]+/).filter(Boolean);
+const isAllowed = (chatId) => { const list = allowedChats(); return !list.length || list.includes(String(chatId)); };
+
+// A title from whatever text is at hand: no hashtags, no links, no line breaks, 60 characters at most.
+function tidy(text) {
+  return String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@]\S+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+}
+
+function help(chatId) {
+  const lines = [
+    'Save Sound',
+    '',
+    'Send me a TikTok or Instagram link and I send back its sound: the clip\'s own audio, voices included, made clearer and louder. Put it on repeat with the repeat button in the player.',
+    '',
+    'To name a sound, type the name after the link.',
+    'You can also send me a video file and I will take the sound out of it.',
+    '',
+    `Your chat ID: ${chatId}`,
+  ];
+  if (!allowedChats().length) lines.push('', 'This bot is open: anyone who finds it can use it. To keep it to yourself, add ALLOWED_CHAT_IDS with your chat ID to the service settings and redeploy.');
+  return lines.join('\n');
+}
+
+async function handle(token, message) {
+  const chat = message.chat.id;
+  const say = (text) => tg(token, 'sendMessage', { chat_id: chat, text, reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true }, link_preview_options: { is_disabled: true } });
+  const text = String(message.text || message.caption || '').trim();
+
+  if (/^\/(start|help|id)\b/i.test(text)) return say(help(chat));
+  if (!isAllowed(chat)) return say('This Save Sound bot is private. You can set up your own: see the Save Sound project page.');
+
+  const attachment = message.video || message.audio || message.video_note || (/^(video|audio)\//.test(message.document?.mime_type || '') ? message.document : null);
+  const found = findLink(text);
+  if (!found && !attachment) return say('Send me a TikTok or Instagram link, or a video file. Type /help to see what I can do.');
+
+  let step = 'Getting the clip';
+  try {
+    tg(token, 'sendChatAction', { chat_id: chat, action: 'upload_document' }).catch(() => {});
+    let source, platform, name;
+    if (found) {
+      platform = found.platform;
+      source = await fromLink(found);
+      name = tidy(found.rest);
+    } else {
+      platform = 'Telegram';
+      if ((attachment.file_size || 0) > 20_000_000) throw new StepError(step, 'that file is over 20 MB, which is the most Telegram lets a bot download');
+      source = { video: await downloadFile(token, attachment.file_id), title: attachment.file_name || '', author: '' };
+      name = tidy(text);
+    }
+    name = name || tidy(source.title) || `${platform} sound`;
+
+    step = 'Making the sound';
+    const made = await makeSound(source.video, { maxBytes: TELEGRAM_UPLOAD });
+    const audio = made.audio || await plainAudio(source.video);
+
+    step = 'Sending it to you';
+    await sendAudio(token, {
+      chat_id: chat, title: name, performer: source.author || platform, duration: made.seconds,
+      caption: made.audio ? undefined : `Sent as it is (${made.why}).`,
+      reply_to_message_id: message.message_id, allow_sending_without_reply: true,
+    }, audio, `${name.replace(/[\\/:*?"<>|]+/g, '-')}.m4a`);
+  } catch (e) {
+    const why = e instanceof StepError ? `${e.step}: ${e.message}` : `${step} failed: ${String(e.message || e).slice(0, 200)}`;
+    await say(`Nothing was saved. ${why}`).catch(() => {});
+  }
+}
+
+export async function POST(request) {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  if (!token) return new Response('Bot mode is off: TELEGRAM_BOT_TOKEN is not set.', { status: 404 });
+  const given = Buffer.from(request.headers.get('x-telegram-bot-api-secret-token') || ''), want = Buffer.from(webhookSecret(token));
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return new Response('forbidden', { status: 403 });
+
+  const message = (await request.json().catch(() => null))?.message;
+  if (message?.chat?.id) {
+    // Answer Telegram straight away and keep working, so Telegram does not send the message twice.
+    const work = handle(token, message).catch(() => {});
+    const context = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+    if (context?.waitUntil) context.waitUntil(work); else await work;
+  }
+  return new Response('ok');
+}
