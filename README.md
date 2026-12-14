@@ -227,7 +227,7 @@ Run the service anywhere that runs Node 22 and can spawn the ffmpeg binary from 
 - Only public videos. Nothing here logs in to any account or gets around any paywall or privacy setting.
 - The enhancer improves level and tone. It is not a restoration tool.
 - On the phone, the check for TikTok's empty placeholder files reads the file size as text. It works when the iPhone's language writes sizes in Latin letters (English, French, German, Spanish and so on). In other languages the shortcut still works, it just cannot retry by itself.
-- The shortcut has been used on a real iPhone for TikTok and Instagram saves. The newest changes (no notification, enhancer link, automatic retry) and bot mode were tested piece by piece from a PC, not yet by many people on many phones. Reports are welcome.
+- Version 4 of the shortcut has been confirmed working on a real iPhone. The automatic retry for TikTok's empty files and bot mode were tested piece by piece from a PC, and nothing here has been tried by many people on many phones yet. Reports are welcome.
 
 ## Fair use
 
