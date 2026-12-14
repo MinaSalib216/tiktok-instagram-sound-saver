@@ -18,7 +18,7 @@ The shortcut fetches the video on the phone, extracts the audio, optionally send
 
 1. **Secrets stay out of files you commit, print or paste.** The bot token, chat ID and enhancer key live in a local `.env` (see `.env.example`), which is git-ignored. The scripts in `tools/` read `.env` and never print its values. Do not echo them, log them, put them in a URL you display, or write them into the shortcut source: the shortcut asks for them at import time.
 2. **Never tell the person a `.shortcut` file is installable unless you have checked that it is signed.** The check is in step 4 below.
-3. **Do not paste the person's token into a web form yourself.** Give them click-by-click steps for Vercel's Environment Variables page and let them paste it.
+3. **Do not paste the person's token into a web form yourself.** For bot mode use fingerprint mode (step 3A below), which needs no token on the server. Otherwise give them click-by-click steps for Vercel's Environment Variables page and let them paste it.
 4. **Plain web requests only.** Do not spoof a browser User-Agent, rotate proxies or log in to any account to fetch a video. If a source refuses, report it.
 5. **The enhancer must not remove content.** No denoising, gating, trimming or source separation. Level and tone only. If asked for those, say it changes what the clip contains and confirm first.
 6. **Never silently save the wrong thing.** Every failure path ends in a message that names the step.
@@ -58,7 +58,20 @@ node tools/enhancer-test.mjs --link "<a public TikTok link>" out.m4a
 
 ### 3. Bot mode (optional: Android, desktop, or no shortcut)
 
-1. The person adds `TELEGRAM_BOT_TOKEN` to the Vercel project's environment variables. To keep the bot private, also `ALLOWED_CHAT_IDS` (comma-separated chat IDs).
+There are two ways to switch it on. Prefer the first when you are doing the setup for someone: nobody has to type the token into a web page, and the token is never stored on the server.
+
+**A. Token kept off the server (fingerprint mode).** The server stores only the SHA-256 of the token. Telegram carries the token in its secret header with each message, and the service uses it only if it matches.
+
+1. `node tools/telegram.mjs fingerprint` prints the fingerprint. It is not a secret and cannot be turned back into the token.
+2. Set it in the Vercel project as `TELEGRAM_BOT_TOKEN_SHA256`. To keep the bot private, also set `ALLOWED_CHAT_IDS` (comma-separated chat IDs). Redeploy.
+3. `/api/setup` must say `Telegram bot mode: ready, with the bot token kept off this server`.
+4. `node tools/telegram.mjs connect-bot` points the bot at `SERVICE_URL` from `.env`. `bot-status` shows whether Telegram reports a problem; `disconnect-bot` switches it off.
+5. `node tools/telegram.mjs test-bot "<a public TikTok link> Test name"` acts as if the person had sent that to the bot and prints what the bot sent back (`{"sent":"audio",...}`). The sound really arrives in their chat.
+6. The person sends the bot a link from their phone. Only that proves Telegram's own delivery.
+
+**B. Token stored on the server.** The simple way for someone following the README by themselves.
+
+1. The person adds `TELEGRAM_BOT_TOKEN` to the Vercel project's environment variables. To keep the bot private, also `ALLOWED_CHAT_IDS`.
 2. Redeploy, then open `/api/setup`. It registers the webhook and must answer `Telegram bot mode: on`.
 3. The person sends the bot `/start`, then a TikTok link.
 

@@ -32,3 +32,10 @@ export async function downloadFile(token, fileId) {
 // Telegram sends this value back with every update, which proves the update is from Telegram.
 // It is derived from the bot token, so there is nothing extra to configure.
 export const webhookSecret = (token) => createHash('sha256').update(`save-sound-webhook:${token}`).digest('hex').slice(0, 48);
+
+// For keeping the bot token off the server altogether. The server stores only the token's
+// fingerprint; Telegram carries the token itself in that same secret header, written without
+// the colon (the header allows letters, digits, _ and - only).
+export const tokenAsSecret = (token) => token.replace(':', '-');
+export const tokenFromSecret = (secret) => (/^\d{6,12}-[A-Za-z0-9_-]{30,}$/.test(secret) ? secret.replace('-', ':') : '');
+export const tokenFingerprint = (token) => createHash('sha256').update(token).digest('hex');

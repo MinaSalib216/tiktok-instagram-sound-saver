@@ -7,6 +7,14 @@
 //   node tools/telegram.mjs send-link                  message your enhancer link to you (SERVICE_URL + # + BOOST_KEY from .env), tap-to-copy
 //   node tools/telegram.mjs test-audio <file> <title>  upload an .m4a exactly the way the shortcut does
 //   node tools/telegram.mjs send-doc <file> [caption]  send any file as a document (used to deliver the .shortcut)
+//
+// Bot mode with the token kept off the server (the server stores only the token's fingerprint):
+//   node tools/telegram.mjs fingerprint                print the fingerprint to store as TELEGRAM_BOT_TOKEN_SHA256
+//   node tools/telegram.mjs connect-bot                point the bot at your service (SERVICE_URL in .env)
+//   node tools/telegram.mjs bot-status                 is the bot connected, and did Telegram report an error?
+//   node tools/telegram.mjs test-bot <link or text>    act as if you had sent this to the bot; shows what it sent back
+//   node tools/telegram.mjs disconnect-bot             switch bot mode off again
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -31,7 +39,9 @@ function writeEnvValue(key, value) {
 
 const env = readEnv();
 const token = env.TELEGRAM_BOT_TOKEN || '';
-const scrub = (s) => String(s).split(token || '\u0000').join('<token>').split(env.TELEGRAM_CHAT_ID || '\u0000').join('<chat id>').split(env.BOOST_KEY || '\u0000').join('<boost key>');
+// The token the way Telegram's secret header can carry it (that header allows no colon).
+const tokenAsSecret = token.replace(':', '-');
+const scrub = (s) => String(s).split(token || '\u0000').join('<token>').split(tokenAsSecret || '\u0000').join('<token>').split(env.TELEGRAM_CHAT_ID || '\u0000').join('<chat id>').split(env.BOOST_KEY || '\u0000').join('<boost key>');
 
 function fail(msg) { console.error(scrub(msg)); process.exit(1); }
 if (!token) fail('No bot token in .env yet. Paste it after TELEGRAM_BOT_TOKEN= and save the file.');
@@ -153,6 +163,51 @@ if (cmd === 'check') {
   const msg = await api('sendDocument', { body: form });
   if (msg.document) console.log(`Sent "${msg.document.file_name}" (${msg.document.file_size} bytes) to your Telegram chat as a FILE.`);
   else console.log(`Sent, but Telegram shows it as: ${Object.keys(msg).filter((k) => ['audio', 'video', 'voice', 'animation'].includes(k)).join(',') || 'something else'}`);
+} else if (cmd === 'fingerprint') {
+  console.log('Fingerprint of your bot token. It is safe to store on the server as TELEGRAM_BOT_TOKEN_SHA256, because it cannot be turned back into the token:');
+  console.log(createHash('sha256').update(token).digest('hex'));
+} else if (cmd === 'connect-bot') {
+  const address = botAddress();
+  const me = await api('getMe');
+  const now = await api('getWebhookInfo');
+  // Messages that were waiting from before the first connection are dropped; reconnecting loses nothing.
+  await api('setWebhook', {
+    body: JSON.stringify({ url: address, secret_token: tokenAsSecret, allowed_updates: ['message'], drop_pending_updates: now.url !== address }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  console.log(`@${me.username} is connected to ${new URL(address).host}. Messages sent to the bot now go to your service.`);
+  console.log('While it is connected, "chatid" cannot read messages. Send the bot /start to see a chat ID.');
+} else if (cmd === 'bot-status') {
+  const info = await api('getWebhookInfo');
+  if (!info.url) console.log('The bot is not connected to any service.');
+  else {
+    console.log(`Connected to ${new URL(info.url).host}${info.url === botAddress() ? ' (the service in .env)' : ' (NOT the service in .env)'}. Messages waiting: ${info.pending_update_count}.`);
+    if (info.last_error_message) console.log(`Last problem Telegram had reaching it, ${Math.round((Date.now() / 1000 - info.last_error_date) / 60)} minutes ago: ${info.last_error_message}`);
+    else console.log('Telegram has reported no problem reaching it.');
+  }
+} else if (cmd === 'disconnect-bot') {
+  await api('deleteWebhook');
+  console.log('The bot is disconnected. Messages sent to it now wait at Telegram.');
+} else if (cmd === 'test-bot') {
+  // Sends your service the same thing Telegram would send if you had typed this to the bot,
+  // and waits for the answer. Whatever the bot sends really arrives in your chat.
+  const chat = needChat();
+  const wrong = args[0] === '--wrong-secret';
+  const text = (wrong ? args.slice(1) : args).join(' ');
+  if (!text) fail('Usage: test-bot [--wrong-secret] <a TikTok or Instagram link, optionally followed by a name>');
+  const res = await fetch(`${botAddress()}?wait=1`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': wrong ? `1${'x'.repeat(40)}` : tokenAsSecret },
+    body: JSON.stringify({ update_id: 0, message: { chat: { id: Number(chat), type: 'private' }, text } }),
+  }).catch((e) => fail(`Could not reach the service (${e.cause?.code || e.message}).`));
+  console.log(`HTTP ${res.status}: ${scrub((await res.text()).slice(0, 400))}`);
 } else {
-  console.log('Commands: check | chatid | send-chatid | send-link | send-text <file> | test-audio <file> <title> | send-doc <file> [caption]');
+  console.log('Commands: check | chatid | send-chatid | send-link | send-text <file> | test-audio <file> <title> | send-doc <file> [caption] | fingerprint | connect-bot | bot-status | test-bot <link> | disconnect-bot');
+}
+
+// The bot's address on your service, from SERVICE_URL in .env.
+function botAddress() {
+  const service = env.SERVICE_URL || '';
+  if (!/^https:\/\/[A-Za-z0-9.-]+\/api\/boost$/.test(service)) fail('SERVICE_URL in .env should look like https://your-app.vercel.app/api/boost');
+  return service.replace(/\/api\/boost$/, '/api/telegram');
 }

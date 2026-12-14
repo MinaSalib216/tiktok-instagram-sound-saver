@@ -4,7 +4,7 @@
 
 It is made for the sounds you cannot find anywhere else: remixes, fan edits, a character talking over a song, a slowed or sped-up version. Those are not on Spotify or Apple Music, and TikTok's own "use this sound" page often drops the talking. Save Sound takes the audio from the video itself, so you get exactly what you heard.
 
-[**Download the iPhone shortcut**](https://github.com/MinaSalib216/tiktok-instagram-sound-saver/raw/main/shortcut/Save%20Sound.shortcut) · [Set it up in 5 minutes](#set-it-up-on-an-iphone) · [Android and computers](#android-and-computers-share-a-link-to-your-telegram-bot) · [Questions and answers](#questions-and-answers) · [Steps for AI agents](AGENTS.md)
+[**Download the iPhone shortcut**](https://github.com/MinaSalib216/tiktok-instagram-sound-saver/raw/main/shortcut/Save%20Sound.shortcut) · [Set it up in 5 minutes](#set-it-up-on-an-iphone) · [Android and computers](#android-and-computers-share-a-link-to-your-telegram-bot) · [Questions and answers](#questions-and-answers) · [Steps for AI agents](AGENTS.md) · [Website](https://minasalib216.github.io/tiktok-instagram-sound-saver/)
 
 ## What you get
 
@@ -119,6 +119,8 @@ Bot mode needs no shortcut. You send your bot a TikTok or Instagram link from an
 4. In Telegram, open your bot and send `/start`. It shows your chat ID. To keep the bot to yourself, add `ALLOWED_CHAT_IDS` with that number in the same Vercel settings and redeploy.
 5. Share any TikTok or Instagram link to the bot. To name the sound, type the name after the link.
 
+Would you rather not store the bot token on the server at all? Store only its fingerprint (`TELEGRAM_BOT_TOKEN_SHA256`) and connect the bot from your own computer with one command. The steps are in [AGENTS.md](AGENTS.md#3-bot-mode-optional-android-desktop-or-no-shortcut).
+
 Good to know:
 
 - **TikTok links work well from a server. Instagram often refuses servers.** If the bot says Instagram did not hand over the video, save the Reel to your phone and send the bot the video file instead. On an iPhone the shortcut does not have this problem, because it fetches the Reel on the phone.
@@ -141,6 +143,12 @@ It keeps everything you hear in the video. Tools that use TikTok's "original sou
 
 ### Is this a TikTok to MP3 converter?
 It does the same job, but saves M4A (AAC) instead of MP3. M4A sounds better at the same size and plays on every iPhone, Android phone and computer. If you really need an MP3, any converter can turn the `.m4a` into one.
+
+### Can I use a saved TikTok sound as my ringtone?
+Yes. The saved `.m4a` is an ordinary audio file in the Files app. On an iPhone, open GarageBand, import the file from Files, and share the project as a ringtone (ringtones can be up to 30 seconds long). On Android, pick the file as a ringtone in the sound settings.
+
+### Is it safe? Are there ads?
+There are no ads, no sign-up with this project and nothing to pay. The code is open, so anyone can read exactly what the shortcut and the service do. Your sounds go to your own Telegram chat and your own Files app.
 
 ### Does it work on Android?
 Yes, through bot mode: share the link to your own Telegram bot and it replies with the sound. The Shortcut itself is iPhone-only, because Shortcuts is an Apple app.
@@ -185,6 +193,7 @@ TikTok's servers now and then answer with an empty placeholder file instead of t
 - **Your bot token and chat ID are not in this repository or in the shortcut file.** The shortcut asks for them when you add it, and they stay on your phone.
 - **The enhancer is yours.** It runs in your Vercel account, only answers requests that carry your key, keeps nothing, and logs no audio.
 - **Bot mode checks every message** against a secret that Telegram sends with it, so only Telegram can reach your bot's address. `ALLOWED_CHAT_IDS` limits who may use the bot.
+- **The bot token does not have to live on the server.** The service can store only the token's fingerprint (SHA-256) and receive the token from Telegram with each message.
 - **The service only opens TikTok and Instagram addresses.** A link to anything else is refused.
 - If a token leaks, send `/revoke` to @BotFather to get a new one.
 

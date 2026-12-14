@@ -1,0 +1,7 @@
+# Settings for the project's web page (GitHub Pages serves this folder).
+title: Save Sound
+description: Save the audio of any TikTok or Instagram Reel, voices included, and loop it in the background. Free iPhone Shortcut and Telegram bot.
+url: "https://minasalib216.github.io"
+baseurl: "/tiktok-instagram-sound-saver"
+plugins:
+  - jekyll-sitemap
